@@ -1,48 +1,39 @@
-# server.py
-from flask import Flask, jsonify
-from flask_socketio import SocketIO, emit, join_room, leave_room
-import os
+from aiohttp import web
+from aiortc import RTCPeerConnection, RTCSessionDescription
+from aiortc.contrib.media import MediaBlackhole
 
-app = Flask(__name__)
-app.config['SECRET_KEY'] = 'replace-with-secret'
-# Use eventlet for async support
-socketio = SocketIO(app, cors_allowed_origins="*")
+pcs = set()
 
-# Simple health
-@app.route('/')
-def index():
-    return "AV Chat server is running!"
+async def offer(request):
+    params = await request.json()
+    offer = RTCSessionDescription(sdp=params["sdp"], type=params["type"])
 
-# Rooms are simple named rooms; clients join same room to share streams
-@socketio.on('join')
-def on_join(data):
-    room = data.get('room', 'main')
-    join_room(room)
-    emit('status', {'msg': f"{data.get('user','anon')} joined {room}"}, room=room)
+    pc = RTCPeerConnection()
+    pcs.add(pc)
+    recorder = MediaBlackhole()  # discard incoming media
 
-@socketio.on('leave')
-def on_leave(data):
-    room = data.get('room', 'main')
-    leave_room(room)
-    emit('status', {'msg': f"{data.get('user','anon')} left {room}"}, room=room)
+    @pc.on("track")
+    async def on_track(track):
+        if track.kind == "video":
+            await recorder.addTrack(track)
+            await recorder.start()
 
-# Video frames: base64-encoded JPEG strings
-@socketio.on('video_frame')
-def on_video_frame(data):
-    # data: {'room': 'main', 'user': 'name', 'frame': '<base64_str>'}
-    room = data.get('room', 'main')
-    # broadcast to everyone else in the room
-    emit('video_frame', data, room=room, include_self=False)
+    await pc.setRemoteDescription(offer)
+    answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
 
-# Audio chunks: base64-encoded raw PCM bytes (or small WAV bytes)
-@socketio.on('audio_chunk')
-def on_audio_chunk(data):
-    room = data.get('room', 'main')
-    emit('audio_chunk', data, room=room, include_self=False)
+    return web.json_response({
+        "sdp": pc.localDescription.sdp,
+        "type": pc.localDescription.type,
+    })
 
-if __name__ == '__main__':
-    # Use PORT env if provided (Render)
-    port = int(os.environ.get('PORT', 5000))
-    # When deploying with gunicorn: use "gunicorn -k eventlet -w 1 server:app"
-    # But running locally:
-    socketio.run(app, host='0.0.0.0', port=port)
+async def health(request):
+    return web.Response(text="OK")
+
+app = web.Application()
+app.add_routes([
+    web.get("/", health),
+    web.post("/offer", offer),
+])
+
+web.run_app(app, host="0.0.0.0", port=10000)
