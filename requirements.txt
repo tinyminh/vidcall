@@ -1,0 +1,9 @@
+flask
+flask-socketio
+eventlet
+python-socketio
+opencv-python
+requests
+sounddevice
+numpy
+pillow
