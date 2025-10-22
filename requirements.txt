@@ -1,10 +1,4 @@
-flask
-flask-socketio
-eventlet
-python-socketio
-opencv-python
-requests
-sounddevice
-numpy
-pillow
-gunicorn
+aiortc==3.2.2
+aiohttp==3.9.2
+sounddevice==0.5.3
+numpy==2.2.6
