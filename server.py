@@ -10,11 +10,13 @@ async def offer(request):
 
     pc = RTCPeerConnection()
     pcs.add(pc)
-    recorder = MediaBlackhole()  # discard incoming media
 
+    # Only accept audio tracks
     @pc.on("track")
     async def on_track(track):
-        if track.kind == "video":
+        if track.kind == "audio":
+            # discard audio (or optionally process/record)
+            recorder = MediaBlackhole()
             await recorder.addTrack(track)
             await recorder.start()
 
